@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-serif: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --bg-canvas: #f7f5f0;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: #18181b;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .font-serif-editorial {
+    font-family: var(--font-serif);
+    font-variation-settings: 'SOFT' 50, 'WONK' 1;
+  }
+
+  code, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Tactile Ambient Mesh Gradient Canvas */
+.artistic-canvas {
+  background-color: #f7f5f0;
+  background-image:
+    radial-gradient(at 12% 8%, rgba(244, 213, 198, 0.55) 0px, transparent 52%),
+    radial-gradient(at 88% 12%, rgba(214, 220, 250, 0.62) 0px, transparent 48%),
+    radial-gradient(at 72% 82%, rgba(215, 234, 226, 0.58) 0px, transparent 54%),
+    radial-gradient(at 18% 78%, rgba(238, 225, 210, 0.5) 0px, transparent 50%);
+  background-attachment: fixed;
+}
+
+/* Subtle 4% SVG Film-Grain Noise Texture */
+.grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.042;
+  mix-blend-mode: multiply;
+}
+
+/* Bold Pastel-Pop Artistic Island Mesh (aligned with board vibe) */
+.island-vibrant-mesh {
+  background-color: rgba(244, 236, 224, 0.94);
+  background-image:
+    radial-gradient(at 8% 18%, rgba(255, 146, 108, 0.88) 0px, transparent 52%),
+    radial-gradient(at 48% 12%, rgba(154, 168, 250, 0.88) 0px, transparent 54%),
+    radial-gradient(at 92% 20%, rgba(134, 210, 182, 0.85) 0px, transparent 50%),
+    radial-gradient(at 78% 90%, rgba(240, 152, 182, 0.78) 0px, transparent 52%),
+    radial-gradient(at 24% 88%, rgba(248, 198, 120, 0.7) 0px, transparent 50%);
+}
+
+.island-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.28;
+  mix-blend-mode: multiply;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

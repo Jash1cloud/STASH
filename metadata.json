@@ -1,0 +1,6 @@
+{
+  "name": "Stash",
+  "description": "Minimalist Android PWA for saving and categorizing shared URLs, videos, posts, and articles directly from your Share Sheet.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
