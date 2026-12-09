@@ -147,7 +147,10 @@ export function parseShareTargetSearch(search: string): SharePayload | null {
   };
 }
 
-export function extractTopicFolders(items: SavedItem[]): TopicFolder[] {
+export function extractTopicFolders(
+  items: SavedItem[],
+  extraFolders: string[] = []
+): TopicFolder[] {
   const counts = new Map<string, { display: string; count: number }>();
   for (const item of items) {
     const clean = item.topic.trim();
@@ -158,6 +161,14 @@ export function extractTopicFolders(items: SavedItem[]): TopicFolder[] {
       existing.count += 1;
     } else {
       counts.set(key, { display: clean, count: 1 });
+    }
+  }
+  for (const folder of extraFolders) {
+    const clean = folder.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!counts.has(key)) {
+      counts.set(key, { display: clean, count: 0 });
     }
   }
   return Array.from(counts.values())

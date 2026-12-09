@@ -54,6 +54,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          navigateFallbackDenylist: [/^\/api\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
@@ -113,7 +114,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      ...(process.env.DISABLE_HMR === 'true' ? { hmr: false as const } : {}),
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

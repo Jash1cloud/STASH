@@ -9,10 +9,12 @@ import {
 } from 'lucide-react';
 import type { MediaType, SavedItem } from '../types/stash';
 import { formatRelativeDate } from '../utils/shareParser';
+import { getDirectThumbnailUrl } from '../utils/thumbnailResolver';
 
 interface SavedItemCardProps {
   item: SavedItem;
   topics: string[];
+  isResolvingThumbnail?: boolean;
   onChangeTopic: (id: string, topic: string) => void;
   onFilterByTopic: (topic: string) => void;
   onDelete: (id: string) => void;
@@ -24,13 +26,6 @@ const TYPE_LABELS: Record<MediaType, string> = {
   post: 'Post',
   article: 'Article',
   link: 'Link',
-};
-
-const MESH_PALETTES: Record<'video' | 'image', string> = {
-  video:
-    'bg-[radial-gradient(at_20%_25%,rgba(43,76,126,0.22),transparent_60%),radial-gradient(at_85%_75%,rgba(244,213,198,0.65),transparent_55%)] bg-[#ECE9E1]',
-  image:
-    'bg-[radial-gradient(at_78%_22%,rgba(195,219,208,0.7),transparent_58%),radial-gradient(at_18%_80%,rgba(214,220,250,0.65),transparent_55%)] bg-[#EFECE5]',
 };
 
 const TYPO_CARD_TINTS = [
@@ -52,6 +47,7 @@ function hashIndex(id: string, mod: number): number {
 export const SavedItemCard: React.FC<SavedItemCardProps> = ({
   item,
   topics,
+  isResolvingThumbnail = false,
   onChangeTopic,
   onFilterByTopic,
   onDelete,
@@ -60,6 +56,15 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [customTopic, setCustomTopic] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const isVisualType = item.mediaType === 'video' || item.mediaType === 'image';
+  const effectiveCover = isVisualType
+    ? item.coverImage || getDirectThumbnailUrl(item.url, item.mediaType)
+    : null;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [effectiveCover]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -72,9 +77,11 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [menuOpen]);
 
-  const showVisualFrame =
-    item.mediaType === 'video' || item.mediaType === 'image';
+  const showImageFrame = Boolean(effectiveCover && !imgFailed);
+  const showLoadingFrame = Boolean(!showImageFrame && isVisualType && isResolvingThumbnail && !imgFailed);
+  const showVisualFrame = showImageFrame || showLoadingFrame;
 
+  const isLocalAsset = Boolean(effectiveCover?.startsWith('/src/assets/'));
   const aspectClass = VISUAL_ASPECTS[hashIndex(item.id, VISUAL_ASPECTS.length)];
   const typoTint = TYPO_CARD_TINTS[hashIndex(item.id, TYPO_CARD_TINTS.length)];
 
@@ -93,46 +100,55 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
         showVisualFrame ? 'bg-white/80' : typoTint
       }`}
     >
-      {/* Varied-Aspect Visual Artwork Frame (Pinterest-style staggered heights) */}
-      {showVisualFrame && (
+      {/* Real Source Thumbnail Frame (Videos & Images only; omits empty gradient if unavailable) */}
+      {showImageFrame && effectiveCover && (
         <a
           href={item.url}
           target="_blank"
           rel="noopener noreferrer"
           tabIndex={-1}
           aria-hidden="true"
-          className={`block ${aspectClass} w-full overflow-hidden rounded-t-2xl border-b border-zinc-900/[0.06] bg-zinc-100`}
+          className={`relative block w-full overflow-hidden rounded-t-2xl border-b border-zinc-900/[0.06] bg-zinc-100 ${
+            isLocalAsset ? aspectClass : ''
+          }`}
         >
-          {item.coverImage && !imgFailed ? (
-            <img
-              src={item.coverImage}
-              alt={item.title}
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-            />
-          ) : (
-            <div
-              className={`relative h-full w-full flex items-center justify-center ${
-                MESH_PALETTES[item.mediaType === 'video' ? 'video' : 'image']
-              }`}
+          <img
+            src={effectiveCover}
+            alt={item.title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className={`w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${
+              isLocalAsset ? 'h-full' : 'h-auto max-h-72 min-h-[104px]'
+            }`}
+          />
+          {item.mediaType === 'video' && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-zinc-950/65 text-white backdrop-blur-sm"
             >
-              <div className="flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-full bg-white/85 backdrop-blur-sm border border-zinc-900/10 text-zinc-900 shadow-xs">
-                {item.mediaType === 'video' ? (
-                  <Play className="w-4 h-4 sm:w-5 sm:h-5 translate-x-0.5" aria-hidden="true" />
-                ) : (
-                  <ImageIcon className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
-                )}
-              </div>
-            </div>
+              <Play className="w-3.5 h-3.5 translate-x-[1px] fill-current" />
+            </span>
           )}
         </a>
+      )}
+
+      {showLoadingFrame && (
+        <div
+          aria-hidden="true"
+          className="aspect-video w-full rounded-t-2xl border-b border-zinc-900/[0.06] bg-zinc-200/70 animate-pulse"
+        />
       )}
 
       {/* Card Body */}
       <div className={showVisualFrame ? 'p-3 sm:p-4' : 'p-4 sm:p-5'}>
         {/* Unboxed Editorial Metadata Line */}
         <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
+          {!showVisualFrame && item.mediaType === 'video' && (
+            <Play className="w-3 h-3 text-[#2B4C7E] shrink-0" aria-hidden="true" />
+          )}
+          {!showVisualFrame && item.mediaType === 'image' && (
+            <ImageIcon className="w-3 h-3 text-[#2B4C7E] shrink-0" aria-hidden="true" />
+          )}
           <span className="font-medium text-zinc-700 truncate">{item.platform}</span>
           <span aria-hidden="true">·</span>
           <span className="shrink-0">{TYPE_LABELS[item.mediaType]}</span>

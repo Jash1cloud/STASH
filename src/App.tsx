@@ -3,11 +3,13 @@ import {
   Bookmark,
   ChevronDown,
   Folder,
+  FolderCog,
   Plus,
   Search,
   X,
 } from 'lucide-react';
 import { AndroidShareGuideModal } from './components/AndroidShareGuideModal';
+import { FolderManagerModal } from './components/FolderManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SavedItemCard } from './components/SavedItemCard';
@@ -19,8 +21,14 @@ import {
   filterAndSortItems,
   parseShareTargetSearch,
 } from './utils/shareParser';
+import {
+  getDirectThumbnailUrl,
+  isGenericFallbackTitle,
+  resolveSourceMetadata,
+} from './utils/thumbnailResolver';
 
 const STORAGE_ITEMS_KEY = 'stash_board_v3';
+const STORAGE_FOLDERS_KEY = 'stash_folders_v1';
 
 function loadStoredItems(): SavedItem[] {
   if (typeof window === 'undefined') return SEED_ITEMS;
@@ -31,6 +39,18 @@ function loadStoredItems(): SavedItem[] {
     return Array.isArray(parsed) ? parsed : SEED_ITEMS;
   } catch {
     return SEED_ITEMS;
+  }
+}
+
+function loadStoredFolders(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as string[];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string' && x.trim()) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -45,6 +65,7 @@ const CONTENT_TYPES: { value: MediaType | 'all'; label: string }[] = [
 
 export default function App() {
   const [items, setItems] = useState<SavedItem[]>(loadStoredItems);
+  const [savedFolders, setSavedFolders] = useState<string[]>(loadStoredFolders);
 
   const [filters, setFilters] = useState<FilterState>({
     topic: 'all',
@@ -55,8 +76,11 @@ export default function App() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [shareGuideOpen, setShareGuideOpen] = useState(false);
+  const [folderManagerOpen, setFolderManagerOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [resolvingThumbIds, setResolvingThumbIds] = useState<string[]>([]);
 
+  const attemptedThumbIdsRef = useRef<Set<string>>(new Set());
   const chromeRef = useRef<HTMLDivElement>(null);
   const islandRef = useRef<HTMLElement>(null);
   const lastScrollY = useRef(0);
@@ -73,6 +97,97 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
+  }, [items]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_FOLDERS_KEY, JSON.stringify(savedFolders));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [savedFolders]);
+
+  useEffect(() => {
+    const pending = items.filter((item) => {
+      if (attemptedThumbIdsRef.current.has(item.id)) return false;
+      const needsThumb =
+        (item.mediaType === 'video' || item.mediaType === 'image') && !item.coverImage;
+      const needsTitle = isGenericFallbackTitle(item.title);
+      return needsThumb || needsTitle;
+    });
+    if (pending.length === 0) return;
+
+    const directUpdates = new Map<string, string>();
+    const asyncQueue: SavedItem[] = [];
+
+    for (const item of pending) {
+      const needsThumb =
+        (item.mediaType === 'video' || item.mediaType === 'image') && !item.coverImage;
+      const needsTitle = isGenericFallbackTitle(item.title);
+      const direct = needsThumb ? getDirectThumbnailUrl(item.url, item.mediaType) : null;
+      if (direct) {
+        directUpdates.set(item.id, direct);
+      }
+      if (needsTitle || (needsThumb && !direct)) {
+        attemptedThumbIdsRef.current.add(item.id);
+        asyncQueue.push(item);
+      } else if (direct) {
+        attemptedThumbIdsRef.current.add(item.id);
+      }
+    }
+
+    if (directUpdates.size > 0) {
+      setItems((prev) =>
+        prev.map((item) => {
+          const thumb = directUpdates.get(item.id);
+          return thumb && !item.coverImage ? { ...item, coverImage: thumb } : item;
+        })
+      );
+    }
+
+    if (asyncQueue.length === 0) return;
+
+    const controller = new AbortController();
+    const queueThumbIds = asyncQueue
+      .filter((item) => (item.mediaType === 'video' || item.mediaType === 'image') && !item.coverImage)
+      .map((item) => item.id);
+    if (queueThumbIds.length > 0) {
+      setResolvingThumbIds((prev) => Array.from(new Set([...prev, ...queueThumbIds])));
+    }
+
+    let finished = false;
+    void Promise.all(
+      asyncQueue.map(async (item) => {
+        const meta = await resolveSourceMetadata(item.url, item.mediaType, controller.signal);
+        if (controller.signal.aborted) return;
+        setResolvingThumbIds((prev) => prev.filter((id) => id !== item.id));
+        const isVisual = item.mediaType === 'video' || item.mediaType === 'image';
+        if ((isVisual && meta.coverImage) || (meta.title && isGenericFallbackTitle(item.title))) {
+          setItems((prev) =>
+            prev.map((curr) => {
+              if (curr.id !== item.id) return curr;
+              const nextCover =
+                isVisual && !curr.coverImage && meta.coverImage ? meta.coverImage : curr.coverImage;
+              const nextTitle =
+                meta.title && isGenericFallbackTitle(curr.title) ? meta.title : curr.title;
+              if (nextCover === curr.coverImage && nextTitle === curr.title) return curr;
+              return { ...curr, coverImage: nextCover, title: nextTitle };
+            })
+          );
+        }
+      })
+    ).then(() => {
+      finished = true;
+    });
+
+    return () => {
+      controller.abort();
+      if (!finished) {
+        for (const item of asyncQueue) {
+          attemptedThumbIdsRef.current.delete(item.id);
+        }
+      }
+    };
   }, [items]);
 
   useEffect(() => {
@@ -132,7 +247,7 @@ export default function App() {
     lastScrollY.current = Math.max(0, window.scrollY);
     lastTime.current = performance.now();
 
-    if (searchFocused || captureOpen || shareGuideOpen || lastScrollY.current <= 16) {
+    if (searchFocused || captureOpen || shareGuideOpen || folderManagerOpen || lastScrollY.current <= 16) {
       offsetRef.current = 0;
       scheduleTransform(0, 180);
     }
@@ -156,7 +271,7 @@ export default function App() {
         settleTimerRef.current = null;
       }
 
-      if (currentY <= 16 || searchFocused || captureOpen || shareGuideOpen) {
+      if (currentY <= 16 || searchFocused || captureOpen || shareGuideOpen || folderManagerOpen) {
         offsetRef.current = 0;
         scheduleTransform(0, 160);
         return;
@@ -197,7 +312,7 @@ export default function App() {
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, [searchFocused, captureOpen, shareGuideOpen]);
+  }, [searchFocused, captureOpen, shareGuideOpen, folderManagerOpen]);
 
   const clearShareSearchParams = () => {
     if (window.location.search) {
@@ -205,7 +320,10 @@ export default function App() {
     }
   };
 
-  const topicFolders = useMemo(() => extractTopicFolders(items), [items]);
+  const topicFolders = useMemo(
+    () => extractTopicFolders(items, savedFolders),
+    [items, savedFolders]
+  );
   const topicNames = useMemo(() => topicFolders.map((t) => t.name), [topicFolders]);
   const visibleItems = useMemo(() => filterAndSortItems(items, filters), [items, filters]);
 
@@ -236,6 +354,7 @@ export default function App() {
     topic: string;
     platform: string;
     domain: string;
+    coverImage?: string;
   }) => {
     const newItem: SavedItem = {
       id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -246,6 +365,7 @@ export default function App() {
       platform: data.platform,
       mediaType: data.mediaType,
       topic: data.topic,
+      coverImage: data.coverImage,
       createdAt: new Date().toISOString(),
     };
     setItems((prev) => [newItem, ...prev]);
@@ -262,6 +382,64 @@ export default function App() {
 
   const handleDeleteItem = (id: string) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleCreateFolder = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setSavedFolders((prev) => {
+      if (prev.some((f) => f.toLowerCase() === clean.toLowerCase())) return prev;
+      return [...prev, clean];
+    });
+  };
+
+  const handleRenameFolder = (oldName: string, newName: string) => {
+    const cleanNew = newName.trim();
+    if (!cleanNew) return;
+    const oldLower = oldName.toLowerCase();
+
+    setItems((prev) =>
+      prev.map((item) =>
+        item.topic.trim().toLowerCase() === oldLower ? { ...item, topic: cleanNew } : item
+      )
+    );
+
+    setSavedFolders((prev) => {
+      const filtered = prev.filter((f) => f.toLowerCase() !== oldLower);
+      if (filtered.some((f) => f.toLowerCase() === cleanNew.toLowerCase())) {
+        return filtered;
+      }
+      return [...filtered, cleanNew];
+    });
+
+    if (filters.topic.toLowerCase() === oldLower) {
+      setFilters((prev) => ({ ...prev, topic: cleanNew }));
+    }
+  };
+
+  const handleDeleteFolder = (folderName: string, moveTarget: string | null) => {
+    const targetLower = folderName.toLowerCase();
+
+    if (moveTarget) {
+      const cleanMove = moveTarget.trim() || 'General';
+      setItems((prev) =>
+        prev.map((item) =>
+          item.topic.trim().toLowerCase() === targetLower
+            ? { ...item, topic: cleanMove }
+            : item
+        )
+      );
+    } else {
+      setItems((prev) =>
+        prev.filter((item) => item.topic.trim().toLowerCase() !== targetLower)
+      );
+    }
+
+    setSavedFolders((prev) => prev.filter((f) => f.toLowerCase() !== targetLower));
+
+    if (filters.topic.toLowerCase() === targetLower) {
+      setFilters((prev) => ({ ...prev, topic: 'all' }));
+    }
   };
 
   const resetFilters = () => {
@@ -383,30 +561,41 @@ export default function App() {
 
               <span className="h-3.5 w-px bg-zinc-900/15 mx-2 shrink-0" aria-hidden="true" />
 
-              <div className="relative flex items-center shrink-0 max-w-[106px]">
-                <Folder className="w-3 h-3 text-zinc-800 shrink-0 mr-1" aria-hidden="true" />
-                <select
-                  aria-label="Filter by topic folder"
-                  value={filters.topic}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, topic: e.target.value }))}
-                  className="appearance-none bg-transparent pr-4 py-1 text-[11px] font-medium text-zinc-900 focus:outline-none cursor-pointer truncate max-w-[84px]"
-                >
-                  <option value="all" className="bg-[#FAF8F4] text-zinc-900">
-                    Topics ({items.length})
-                  </option>
-                  {topicFolders.map((folder) => (
-                    <option key={folder.name} value={folder.name} className="bg-[#FAF8F4] text-zinc-900">
-                      {folder.name} ({folder.count})
+              <div className="flex items-center gap-1 shrink-0">
+                <div className="relative flex items-center shrink-0 max-w-[100px]">
+                  <Folder className="w-3 h-3 text-zinc-800 shrink-0 mr-1" aria-hidden="true" />
+                  <select
+                    aria-label="Filter by topic folder"
+                    value={filters.topic}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, topic: e.target.value }))}
+                    className="appearance-none bg-transparent pr-4 py-1 text-[11px] font-medium text-zinc-900 focus:outline-none cursor-pointer truncate max-w-[78px]"
+                  >
+                    <option value="all" className="bg-[#FAF8F4] text-zinc-900">
+                      Topics ({items.length})
                     </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-600"
-                  aria-hidden="true"
-                />
+                    {topicFolders.map((folder) => (
+                      <option key={folder.name} value={folder.name} className="bg-[#FAF8F4] text-zinc-900">
+                        {folder.name} ({folder.count})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 w-3 h-3 text-zinc-600"
+                    aria-hidden="true"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFolderManagerOpen(true)}
+                  aria-label="Manage folders"
+                  title="Manage folders"
+                  className="h-8 w-8 flex items-center justify-center rounded-lg text-zinc-700 hover:text-zinc-950 hover:bg-zinc-950/[0.08] transition-colors shrink-0"
+                >
+                  <FolderCog className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
               </div>
 
-              <span className="h-3.5 w-px bg-zinc-900/15 mx-2 shrink-0" aria-hidden="true" />
+              <span className="h-3.5 w-px bg-zinc-900/15 mx-1.5 shrink-0" aria-hidden="true" />
 
               <div className="relative flex items-center shrink-0">
                 <select
@@ -435,27 +624,40 @@ export default function App() {
 
             {/* Desktop Minimalist Filter Strip (no nested outer boxes) */}
             <div className="hidden md:flex items-center justify-between gap-4 px-5 h-9 border-t border-zinc-900/[0.12]">
-              <div className="relative flex items-center">
-                <Folder className="w-3.5 h-3.5 text-zinc-900 shrink-0 mr-1.5" aria-hidden="true" />
-                <select
-                  aria-label="Filter by topic folder"
-                  value={filters.topic}
-                  onChange={(e) => setFilters((prev) => ({ ...prev, topic: e.target.value }))}
-                  className="appearance-none bg-transparent pr-5 py-1 text-xs font-semibold text-zinc-950 focus:outline-none cursor-pointer"
-                >
-                  <option value="all" className="bg-[#FAF8F4] text-zinc-900">
-                    All Topics ({items.length})
-                  </option>
-                  {topicFolders.map((folder) => (
-                    <option key={folder.name} value={folder.name} className="bg-[#FAF8F4] text-zinc-900">
-                      {folder.name} ({folder.count})
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex items-center">
+                  <Folder className="w-3.5 h-3.5 text-zinc-900 shrink-0 mr-1.5" aria-hidden="true" />
+                  <select
+                    aria-label="Filter by topic folder"
+                    value={filters.topic}
+                    onChange={(e) => setFilters((prev) => ({ ...prev, topic: e.target.value }))}
+                    className="appearance-none bg-transparent pr-5 py-1 text-xs font-semibold text-zinc-950 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all" className="bg-[#FAF8F4] text-zinc-900">
+                      All Topics ({items.length})
                     </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  className="pointer-events-none absolute right-0.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-700"
-                  aria-hidden="true"
-                />
+                    {topicFolders.map((folder) => (
+                      <option key={folder.name} value={folder.name} className="bg-[#FAF8F4] text-zinc-900">
+                        {folder.name} ({folder.count})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute right-0.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-700"
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <span className="h-3.5 w-px bg-zinc-900/15" aria-hidden="true" />
+
+                <button
+                  type="button"
+                  onClick={() => setFolderManagerOpen(true)}
+                  className="inline-flex items-center gap-1 h-6 rounded-lg px-2 text-xs font-medium text-zinc-800 hover:text-zinc-950 hover:bg-zinc-950/[0.07] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FolderCog className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Manage</span>
+                </button>
               </div>
 
               <div
@@ -499,6 +701,7 @@ export default function App() {
                 key={item.id}
                 item={item}
                 topics={topicNames}
+                isResolvingThumbnail={resolvingThumbIds.includes(item.id)}
                 onChangeTopic={handleChangeTopic}
                 onFilterByTopic={(topic) => setFilters((prev) => ({ ...prev, topic }))}
                 onDelete={handleDeleteItem}
@@ -561,6 +764,17 @@ export default function App() {
         activeTopicFilter={filters.topic}
         onClose={handleCloseCapture}
         onSave={handleSaveItem}
+      />
+
+      <FolderManagerModal
+        isOpen={folderManagerOpen}
+        folders={topicFolders}
+        activeTopic={filters.topic}
+        onClose={() => setFolderManagerOpen(false)}
+        onSelectFolder={(topic) => setFilters((prev) => ({ ...prev, topic }))}
+        onCreateFolder={handleCreateFolder}
+        onRenameFolder={handleRenameFolder}
+        onDeleteFolder={handleDeleteFolder}
       />
 
       <AndroidShareGuideModal

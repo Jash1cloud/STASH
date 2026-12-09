@@ -1,7 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Folder, Share2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Folder, Loader2, Share2, X } from 'lucide-react';
 import type { MediaType, SharePayload } from '../types/stash';
 import { detectPlatformAndType, extractDomain, normalizeUrl } from '../utils/shareParser';
+import {
+  getDirectThumbnailUrl,
+  isGenericFallbackTitle,
+  resolveSourceMetadata,
+} from '../utils/thumbnailResolver';
 
 interface ShareCaptureModalProps {
   isOpen: boolean;
@@ -17,6 +22,7 @@ interface ShareCaptureModalProps {
     topic: string;
     platform: string;
     domain: string;
+    coverImage?: string;
   }) => void;
 }
 
@@ -41,26 +47,77 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
   const [noteInput, setNoteInput] = useState('');
   const [mediaType, setMediaType] = useState<MediaType>('link');
   const [topicInput, setTopicInput] = useState('');
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [fetchingMeta, setFetchingMeta] = useState(false);
   const [urlError, setUrlError] = useState('');
   const [topicError, setTopicError] = useState('');
+
+  const userEditedTitleRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
     if (initialPayload) {
+      const hasRealPayloadTitle =
+        Boolean(initialPayload.title.trim()) && !isGenericFallbackTitle(initialPayload.title);
       setUrlInput(initialPayload.url);
-      setTitleInput(initialPayload.title);
+      setTitleInput(hasRealPayloadTitle ? initialPayload.title : '');
+      userEditedTitleRef.current = hasRealPayloadTitle;
       setNoteInput(initialPayload.note);
       setMediaType(initialPayload.mediaType);
+      setCoverPreview(getDirectThumbnailUrl(initialPayload.url, initialPayload.mediaType));
     } else {
       setUrlInput('');
       setTitleInput('');
+      userEditedTitleRef.current = false;
       setNoteInput('');
       setMediaType('link');
+      setCoverPreview(null);
     }
     setTopicInput(activeTopicFilter !== 'all' ? activeTopicFilter : '');
+    setFetchingMeta(false);
     setUrlError('');
     setTopicError('');
   }, [isOpen, initialPayload, activeTopicFilter]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const normalized = normalizeUrl(urlInput);
+    if (!normalized) {
+      setCoverPreview(null);
+      setFetchingMeta(false);
+      return;
+    }
+
+    const isVisual = mediaType === 'video' || mediaType === 'image';
+    if (isVisual) {
+      const direct = getDirectThumbnailUrl(normalized, mediaType);
+      if (direct) {
+        setCoverPreview(direct);
+      }
+    } else {
+      setCoverPreview(null);
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setFetchingMeta(true);
+      const meta = await resolveSourceMetadata(normalized, mediaType, controller.signal);
+      if (controller.signal.aborted) return;
+      setFetchingMeta(false);
+
+      if (isVisual && meta.coverImage) {
+        setCoverPreview(meta.coverImage);
+      }
+      if (meta.title && !userEditedTitleRef.current) {
+        setTitleInput(meta.title);
+      }
+    }, initialPayload ? 0 : 280);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, urlInput, mediaType, initialPayload]);
 
   if (!isOpen) return null;
 
@@ -71,8 +128,14 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
     if (normalized) {
       const detected = detectPlatformAndType(normalized);
       setMediaType(detected.mediaType);
-      if (!titleInput.trim()) {
-        setTitleInput(`${detected.platform} save (${extractDomain(normalized)})`);
+      setCoverPreview(getDirectThumbnailUrl(normalized, detected.mediaType));
+      if (!userEditedTitleRef.current) {
+        setTitleInput('');
+      }
+    } else {
+      setCoverPreview(null);
+      if (!userEditedTitleRef.current) {
+        setTitleInput('');
       }
     }
   };
@@ -96,6 +159,10 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
     const domain = extractDomain(normalized);
     const { platform } = detectPlatformAndType(normalized);
     const finalTitle = titleInput.trim() || `${platform} — ${domain}`;
+    const isVisualType = mediaType === 'video' || mediaType === 'image';
+    const resolvedCover = isVisualType
+      ? coverPreview || getDirectThumbnailUrl(normalized, mediaType) || undefined
+      : undefined;
 
     onSave({
       url: normalized,
@@ -105,10 +172,13 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
       topic: cleanTopic,
       platform,
       domain,
+      coverImage: resolvedCover,
     });
   };
 
   const isFromShareSheet = Boolean(initialPayload?.url);
+  const showVisualPreview =
+    (mediaType === 'video' || mediaType === 'image') && (coverPreview || fetchingMeta);
 
   return (
     <div
@@ -175,6 +245,33 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
               )}
             </div>
 
+            {/* Live Thumbnail Preview from Source (Videos & Images only) */}
+            {showVisualPreview && (
+              <div className="flex items-center gap-3 rounded-xl border border-zinc-900/[0.08] bg-white/75 p-2">
+                {coverPreview ? (
+                  <img
+                    src={coverPreview}
+                    alt="Source preview"
+                    referrerPolicy="no-referrer"
+                    onError={() => setCoverPreview(null)}
+                    className="h-14 w-24 rounded-lg object-cover bg-zinc-100 shrink-0"
+                  />
+                ) : (
+                  <div className="h-14 w-24 rounded-lg bg-zinc-200/70 animate-pulse flex items-center justify-center shrink-0">
+                    <Loader2 className="w-4 h-4 text-zinc-500 animate-spin" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-zinc-800 truncate">
+                    {coverPreview ? 'Source thumbnail detected' : 'Fetching source details...'}
+                  </p>
+                  <p className="text-[11px] text-zinc-500 truncate">
+                    {extractDomain(normalizeUrl(urlInput) || urlInput)}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div>
               <label htmlFor="stash-topic" className="block text-xs font-medium text-zinc-700 mb-1.5">
                 Topic Folder <span className="text-rose-600">*</span>
@@ -231,15 +328,30 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="stash-title" className="block text-xs font-medium text-zinc-700 mb-1.5">
-                Title
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="stash-title" className="block text-xs font-medium text-zinc-700">
+                  Title
+                </label>
+                {fetchingMeta && !userEditedTitleRef.current && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500">
+                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                    <span>Fetching title...</span>
+                  </span>
+                )}
+              </div>
               <input
                 id="stash-title"
                 type="text"
-                placeholder="Readable title or headline"
+                placeholder={
+                  fetchingMeta && !userEditedTitleRef.current
+                    ? 'Fetching title from source...'
+                    : 'Readable title or headline'
+                }
                 value={titleInput}
-                onChange={(e) => setTitleInput(e.target.value)}
+                onChange={(e) => {
+                  userEditedTitleRef.current = e.target.value.trim().length > 0;
+                  setTitleInput(e.target.value);
+                }}
                 className="w-full min-h-[44px] rounded-xl border border-zinc-900/10 bg-white/80 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-[#2B4C7E] focus:bg-white focus:outline-none"
               />
             </div>
