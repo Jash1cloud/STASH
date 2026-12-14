@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Bookmark,
   ChevronDown,
   Folder,
@@ -10,11 +11,13 @@ import {
 } from 'lucide-react';
 import { AndroidShareGuideModal } from './components/AndroidShareGuideModal';
 import { FolderManagerModal } from './components/FolderManagerModal';
+import { InstallPromptModal } from './components/InstallPromptModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SavedItemCard } from './components/SavedItemCard';
 import { ShareCaptureModal } from './components/ShareCaptureModal';
 import { SEED_ITEMS } from './data/seedData';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import type { FilterState, MediaType, SavedItem, SharePayload } from './types/stash';
 import {
   extractTopicFolders,
@@ -29,6 +32,7 @@ import {
 
 const STORAGE_ITEMS_KEY = 'stash_board_v3';
 const STORAGE_FOLDERS_KEY = 'stash_folders_v1';
+const STORAGE_INSTALL_SEEN_KEY = 'stash_install_prompt_seen_v1';
 
 function loadStoredItems(): SavedItem[] {
   if (typeof window === 'undefined') return SEED_ITEMS;
@@ -77,8 +81,10 @@ export default function App() {
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [shareGuideOpen, setShareGuideOpen] = useState(false);
   const [folderManagerOpen, setFolderManagerOpen] = useState(false);
+  const [installPromptOpen, setInstallPromptOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [resolvingThumbIds, setResolvingThumbIds] = useState<string[]>([]);
+  const pwaInstall = usePWAInstall();
 
   const attemptedThumbIdsRef = useRef<Set<string>>(new Set());
   const chromeRef = useRef<HTMLDivElement>(null);
@@ -195,8 +201,35 @@ export default function App() {
     if (payload) {
       setSharePayload(payload);
       setCaptureOpen(true);
+      return;
     }
-  }, []);
+
+    if (pwaInstall.isInstalled) {
+      setInstallPromptOpen(false);
+      return;
+    }
+
+    try {
+      const alreadySeen = window.localStorage.getItem(STORAGE_INSTALL_SEEN_KEY) === '1';
+      if (alreadySeen) return;
+    } catch {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setInstallPromptOpen(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [pwaInstall.isInstalled]);
+
+  const handleDismissInstallPrompt = () => {
+    setInstallPromptOpen(false);
+    try {
+      window.localStorage.setItem(STORAGE_INSTALL_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   useEffect(() => {
     const getMaxHide = () => {
@@ -247,7 +280,14 @@ export default function App() {
     lastScrollY.current = Math.max(0, window.scrollY);
     lastTime.current = performance.now();
 
-    if (searchFocused || captureOpen || shareGuideOpen || folderManagerOpen || lastScrollY.current <= 16) {
+    if (
+      searchFocused ||
+      captureOpen ||
+      shareGuideOpen ||
+      folderManagerOpen ||
+      installPromptOpen ||
+      lastScrollY.current <= 16
+    ) {
       offsetRef.current = 0;
       scheduleTransform(0, 180);
     }
@@ -271,7 +311,14 @@ export default function App() {
         settleTimerRef.current = null;
       }
 
-      if (currentY <= 16 || searchFocused || captureOpen || shareGuideOpen || folderManagerOpen) {
+      if (
+        currentY <= 16 ||
+        searchFocused ||
+        captureOpen ||
+        shareGuideOpen ||
+        folderManagerOpen ||
+        installPromptOpen
+      ) {
         offsetRef.current = 0;
         scheduleTransform(0, 160);
         return;
@@ -312,7 +359,7 @@ export default function App() {
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
       if (settleTimerRef.current !== null) window.clearTimeout(settleTimerRef.current);
     };
-  }, [searchFocused, captureOpen, shareGuideOpen, folderManagerOpen]);
+  }, [searchFocused, captureOpen, shareGuideOpen, folderManagerOpen, installPromptOpen]);
 
   const clearShareSearchParams = () => {
     if (window.location.search) {
@@ -741,9 +788,9 @@ export default function App() {
         )}
 
         {/* Quiet Footer for PWA Install & Android Share Guide */}
-        <footer className="mt-12 pt-5 border-t border-zinc-900/[0.07] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
-          <div className="flex items-center gap-3">
-            <PWAInstallButton />
+        <footer className="mt-12 pt-5 border-t border-zinc-900/[0.07] grid grid-cols-1 md:grid-cols-3 items-center gap-3 text-xs text-zinc-500">
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
+            <PWAInstallButton pwaState={pwaInstall} />
             <button
               type="button"
               onClick={() => setShareGuideOpen(true)}
@@ -752,7 +799,23 @@ export default function App() {
               Android Share Sheet setup
             </button>
           </div>
-          <span>Stored privately on your device</span>
+
+          <div className="text-center justify-self-center">
+            <span>
+              Made with <span aria-label="love">❤️</span> by{' '}
+              <a
+                href="https://jash.space/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 font-semibold text-[#2B4C7E] bg-[#2B4C7E]/[0.09] hover:bg-[#2B4C7E]/[0.16] px-1.5 py-0.5 rounded-md underline decoration-[#2B4C7E]/50 underline-offset-3 hover:text-[#1E375C] hover:decoration-[#1E375C] transition-colors"
+              >
+                <span>Jash</span>
+                <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden="true" />
+              </a>
+            </span>
+          </div>
+
+          <span className="text-center md:text-right">Stored privately on your device</span>
         </footer>
       </main>
 
@@ -781,6 +844,14 @@ export default function App() {
         isOpen={shareGuideOpen}
         onClose={() => setShareGuideOpen(false)}
         onSimulateShare={handleSimulateShare}
+      />
+
+      <InstallPromptModal
+        isOpen={installPromptOpen && !pwaInstall.isInstalled}
+        isInstallable={pwaInstall.isInstallable}
+        isIOS={pwaInstall.isIOS}
+        onInstall={pwaInstall.install}
+        onDismiss={handleDismissInstallPrompt}
       />
 
       <OfflineIndicator />

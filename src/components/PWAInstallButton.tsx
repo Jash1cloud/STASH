@@ -2,8 +2,20 @@ import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-export const PWAInstallButton: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+interface PWAInstallState {
+  isInstallable: boolean;
+  isInstalled: boolean;
+  isIOS: boolean;
+  install: () => Promise<boolean>;
+}
+
+interface PWAInstallButtonProps {
+  pwaState?: PWAInstallState;
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ pwaState }) => {
+  const localPwa = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, install } = pwaState ?? localPwa;
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   if (isInstalled) {
