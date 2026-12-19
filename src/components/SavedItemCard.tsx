@@ -15,6 +15,7 @@ interface SavedItemCardProps {
   item: SavedItem;
   topics: string[];
   isResolvingThumbnail?: boolean;
+  isPriority?: boolean;
   onChangeTopic: (id: string, topic: string) => void;
   onFilterByTopic: (topic: string) => void;
   onDelete: (id: string) => void;
@@ -48,6 +49,7 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
   item,
   topics,
   isResolvingThumbnail = false,
+  isPriority = false,
   onChangeTopic,
   onFilterByTopic,
   onDelete,
@@ -115,6 +117,11 @@ export const SavedItemCard: React.FC<SavedItemCardProps> = ({
           <img
             src={effectiveCover}
             alt={item.title}
+            width={item.mediaType === 'video' ? 320 : 400}
+            height={item.mediaType === 'video' ? 180 : 300}
+            loading={isPriority ? 'eager' : 'lazy'}
+            fetchPriority={isPriority ? 'high' : 'auto'}
+            decoding={isPriority ? 'sync' : 'async'}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className={`w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] ${

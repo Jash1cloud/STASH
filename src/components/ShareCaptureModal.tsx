@@ -252,6 +252,9 @@ export const ShareCaptureModal: React.FC<ShareCaptureModalProps> = ({
                   <img
                     src={coverPreview}
                     alt="Source preview"
+                    width={96}
+                    height={56}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     onError={() => setCoverPreview(null)}
                     className="h-14 w-24 rounded-lg object-cover bg-zinc-100 shrink-0"

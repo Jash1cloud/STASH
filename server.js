@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 // lib/metadataExtractor.ts
 var DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -364,8 +365,93 @@ async function extractRemoteMetadata(rawUrl) {
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
+var COMPRESSIBLE_RE = /^(text\/|application\/(javascript|json|manifest\+json|xml)|image\/svg\+xml)/i;
+function compressionMiddleware(req, res, next) {
+  if (req.method === "HEAD") {
+    next();
+    return;
+  }
+  const acceptEncoding = req.headers["accept-encoding"];
+  const header = Array.isArray(acceptEncoding) ? acceptEncoding.join(",") : acceptEncoding || "";
+  const encoding = /\bbr\b/i.test(header) ? "br" : /\bgzip\b/i.test(header) ? "gzip" : null;
+  if (!encoding) {
+    next();
+    return;
+  }
+  const originalWrite = res.write.bind(res);
+  const originalEnd = res.end.bind(res);
+  let compressor = null;
+  let bypassed = false;
+  const ensureCompressor = () => {
+    if (bypassed) return false;
+    if (compressor) return true;
+    const existingEncoding = res.getHeader("Content-Encoding");
+    const contentType = String(res.getHeader("Content-Type") || "");
+    if (res.headersSent || existingEncoding || !COMPRESSIBLE_RE.test(contentType)) {
+      bypassed = true;
+      return false;
+    }
+    res.setHeader("Vary", "Accept-Encoding");
+    res.setHeader("Content-Encoding", encoding);
+    res.removeHeader("Content-Length");
+    compressor = encoding === "br" ? zlib.createBrotliCompress({
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 }
+    }) : zlib.createGzip({ level: 6 });
+    compressor.on("data", (chunk) => {
+      originalWrite(chunk);
+    });
+    compressor.on("drain", () => {
+      res.emit("drain");
+    });
+    compressor.on("end", () => {
+      originalEnd();
+    });
+    res.once("close", () => {
+      if (compressor && !compressor.destroyed) {
+        compressor.destroy();
+      }
+    });
+    return true;
+  };
+  res.write = ((chunk, encOrCb, cb) => {
+    if (ensureCompressor() && compressor) {
+      if (typeof encOrCb === "function") {
+        return compressor.write(chunk, encOrCb);
+      }
+      if (typeof encOrCb === "string") {
+        return compressor.write(
+          chunk,
+          encOrCb,
+          cb
+        );
+      }
+      return compressor.write(chunk, cb);
+    }
+    return originalWrite(chunk, encOrCb, cb);
+  });
+  res.end = ((chunk, encOrCb, cb) => {
+    if (ensureCompressor() && compressor) {
+      if (chunk !== void 0 && chunk !== null && typeof chunk !== "function") {
+        if (typeof encOrCb === "function") {
+          compressor.end(chunk, encOrCb);
+        } else if (typeof encOrCb === "string") {
+          compressor.end(chunk, encOrCb, cb);
+        } else {
+          compressor.end(chunk, cb);
+        }
+      } else {
+        compressor.end(typeof chunk === "function" ? chunk : void 0);
+      }
+      return res;
+    }
+    return originalEnd(chunk, encOrCb, cb);
+  });
+  next();
+}
 async function startServer() {
   const app = express();
+  app.disable("x-powered-by");
+  app.use(compressionMiddleware);
   const httpServer = http.createServer(app);
   const port = Number(process.env.PORT) || 3e3;
   app.get("/api/metadata", async (req, res) => {
@@ -386,7 +472,20 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === "production" || path.basename(__filename) === "server.js";
   if (isProd) {
     const distDir = path.resolve(__dirname, "dist");
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          const rel = path.relative(distDir, filePath).replace(/\\/g, "/");
+          if (rel === "index.html" || rel === "sw.js" || rel.endsWith(".webmanifest")) {
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (rel.startsWith("assets/") && !rel.startsWith("assets/aistudio/")) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          } else if (/\.(png|jpg|jpeg|webp|avif|svg|ico|woff2?)$/i.test(rel)) {
+            res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
+          }
+        }
+      })
+    );
     app.use((req, res, next) => {
       if (req.method !== "GET" && req.method !== "HEAD") {
         next();
@@ -398,6 +497,7 @@ async function startServer() {
       }
       const indexPath = path.join(distDir, "index.html");
       if (fs.existsSync(indexPath)) {
+        res.setHeader("Cache-Control", "no-cache");
         res.sendFile(indexPath);
       } else {
         res.status(404).send("Build not found");

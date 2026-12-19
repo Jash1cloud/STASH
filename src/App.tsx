@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
@@ -9,13 +9,9 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { AndroidShareGuideModal } from './components/AndroidShareGuideModal';
-import { FolderManagerModal } from './components/FolderManagerModal';
-import { InstallPromptModal } from './components/InstallPromptModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SavedItemCard } from './components/SavedItemCard';
-import { ShareCaptureModal } from './components/ShareCaptureModal';
 import { SEED_ITEMS } from './data/seedData';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import type { FilterState, MediaType, SavedItem, SharePayload } from './types/stash';
@@ -29,6 +25,19 @@ import {
   isGenericFallbackTitle,
   resolveSourceMetadata,
 } from './utils/thumbnailResolver';
+
+const AndroidShareGuideModal = lazy(() =>
+  import('./components/AndroidShareGuideModal').then((m) => ({ default: m.AndroidShareGuideModal }))
+);
+const FolderManagerModal = lazy(() =>
+  import('./components/FolderManagerModal').then((m) => ({ default: m.FolderManagerModal }))
+);
+const InstallPromptModal = lazy(() =>
+  import('./components/InstallPromptModal').then((m) => ({ default: m.InstallPromptModal }))
+);
+const ShareCaptureModal = lazy(() =>
+  import('./components/ShareCaptureModal').then((m) => ({ default: m.ShareCaptureModal }))
+);
 
 const STORAGE_ITEMS_KEY = 'stash_board_v3';
 const STORAGE_FOLDERS_KEY = 'stash_folders_v1';
@@ -743,12 +752,13 @@ export default function App() {
             data-testid="saved-items-grid"
             className="columns-2 md:columns-3 xl:columns-4 gap-3 sm:gap-4"
           >
-            {visibleItems.map((item) => (
+            {visibleItems.map((item, index) => (
               <SavedItemCard
                 key={item.id}
                 item={item}
                 topics={topicNames}
                 isResolvingThumbnail={resolvingThumbIds.includes(item.id)}
+                isPriority={index === 0}
                 onChangeTopic={handleChangeTopic}
                 onFilterByTopic={(topic) => setFilters((prev) => ({ ...prev, topic }))}
                 onDelete={handleDeleteItem}
@@ -819,40 +829,50 @@ export default function App() {
         </footer>
       </main>
 
-      {/* Modals / Bottom Sheets */}
-      <ShareCaptureModal
-        isOpen={captureOpen}
-        initialPayload={sharePayload}
-        existingTopics={topicNames}
-        activeTopicFilter={filters.topic}
-        onClose={handleCloseCapture}
-        onSave={handleSaveItem}
-      />
+      {/* Modals / Bottom Sheets (lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {captureOpen && (
+          <ShareCaptureModal
+            isOpen={captureOpen}
+            initialPayload={sharePayload}
+            existingTopics={topicNames}
+            activeTopicFilter={filters.topic}
+            onClose={handleCloseCapture}
+            onSave={handleSaveItem}
+          />
+        )}
 
-      <FolderManagerModal
-        isOpen={folderManagerOpen}
-        folders={topicFolders}
-        activeTopic={filters.topic}
-        onClose={() => setFolderManagerOpen(false)}
-        onSelectFolder={(topic) => setFilters((prev) => ({ ...prev, topic }))}
-        onCreateFolder={handleCreateFolder}
-        onRenameFolder={handleRenameFolder}
-        onDeleteFolder={handleDeleteFolder}
-      />
+        {folderManagerOpen && (
+          <FolderManagerModal
+            isOpen={folderManagerOpen}
+            folders={topicFolders}
+            activeTopic={filters.topic}
+            onClose={() => setFolderManagerOpen(false)}
+            onSelectFolder={(topic) => setFilters((prev) => ({ ...prev, topic }))}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+          />
+        )}
 
-      <AndroidShareGuideModal
-        isOpen={shareGuideOpen}
-        onClose={() => setShareGuideOpen(false)}
-        onSimulateShare={handleSimulateShare}
-      />
+        {shareGuideOpen && (
+          <AndroidShareGuideModal
+            isOpen={shareGuideOpen}
+            onClose={() => setShareGuideOpen(false)}
+            onSimulateShare={handleSimulateShare}
+          />
+        )}
 
-      <InstallPromptModal
-        isOpen={installPromptOpen && !pwaInstall.isInstalled}
-        isInstallable={pwaInstall.isInstallable}
-        isIOS={pwaInstall.isIOS}
-        onInstall={pwaInstall.install}
-        onDismiss={handleDismissInstallPrompt}
-      />
+        {installPromptOpen && !pwaInstall.isInstalled && (
+          <InstallPromptModal
+            isOpen={installPromptOpen && !pwaInstall.isInstalled}
+            isInstallable={pwaInstall.isInstallable}
+            isIOS={pwaInstall.isIOS}
+            onInstall={pwaInstall.install}
+            onDismiss={handleDismissInstallPrompt}
+          />
+        )}
+      </Suspense>
 
       <OfflineIndicator />
     </div>
