@@ -4,18 +4,10 @@
 
 **Save what inspires you. Organize what matters. Revisit it whenever you want.**
 
-
-
-\
-
-
-\<br />
-
-\<p align="center">
-&#x20; \<a href="[https://cipherloom.store/](https://cipherloom.store/)">
-&#x20;   \<strong>Explore STASH →\</strong>
-&#x20; \</a>
-\</p>
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-cipherloom.store-2B4C7E?style=for-the-badge&logo=googlechrome&logoColor=white)](https://cipherloom.store/)
+[![GitHub](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github)](https://github.com/Jash1cloud/STASH)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 ---
 
@@ -33,19 +25,23 @@ Save content from across the internet, give it a topic, add your own notes and b
 
 Less searching. Less losing things. More room for ideas.
 
+**[→ Explore STASH](https://cipherloom.store/)**
+
+---
+
 ## ✨ Features
 
-| Feature                | Description                                                    |
-| ---------------------- | -------------------------------------------------------------- |
-| 🔖 Quick Save          | Save URLs, videos, images, posts, articles and links.          |
-| 🗂️ Topic Folders      | Organize saved content into custom topic folders.              |
-| 🔍 Search & Filter     | Find saved items using search, topic and content-type filters. |
-| 🖼️ Smart Previews     | Resolve page titles and visual thumbnails where available.     |
-| 📝 Personal Notes      | Attach your own notes to saved content.                        |
-| 📲 Share Sheet Capture | Send content directly to STASH using Android's Share Sheet.    |
-| 📱 Installable App     | Install STASH as a Progressive Web App.                        |
-| ⚡ Responsive Interface | Use the board across desktop and mobile screens.               |
-| 📴 Offline Support     | PWA caching helps the app shell remain available offline.      |
+| Feature | Description |
+|:---|:---|
+| 🔖 Quick Save | Save URLs, videos, images, posts, articles and links. |
+| 🗂️ Topic Folders | Organize saved content into custom topic folders. |
+| 🔍 Search & Filter | Find saved items using search, topic and content-type filters. |
+| 🖼️ Smart Previews | Resolve page titles and visual thumbnails where available. |
+| 📝 Personal Notes | Attach your own notes to saved content. |
+| 📲 Share Sheet Capture | Send content directly to STASH using Android's Share Sheet. |
+| 📱 Installable App | Install STASH as a Progressive Web App. |
+| ⚡ Responsive Interface | Use the board across desktop and mobile screens. |
+| 📴 Offline Support | PWA caching helps the app shell remain available offline. |
 
 ## 🧭 How it works
 
@@ -54,6 +50,8 @@ Less searching. Less losing things. More room for ideas.
 3. **Organize** — Assign a topic folder and optionally add a note.
 4. **Discover** — Search and filter your saved collection.
 5. **Revisit** — Open the original content whenever you need it.
+
+---
 
 ## 🛠️ Tech Stack
 
@@ -78,6 +76,8 @@ Less searching. Less losing things. More room for ideas.
 - Service Worker — Asset caching and app-shell support.
 - Web App Manifest — Installable application experience.
 
+---
+
 ## 🏗️ Architecture
 
 ```mermaid
@@ -94,14 +94,16 @@ flowchart TD
     J --> K["Revisit Original Content"]
 ```
 
+---
+
 ## 🚀 Getting Started
 
 Want to run STASH locally or build on top of it?
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (compatible with the installed Vite version).
-- [Bun](https://bun.sh/) is recommended because the repository includes a `bun.lock` file.
+- [Node.js](https://nodejs.org/)
+- [Bun](https://bun.sh/) — Recommended package manager.
 - Git.
 
 ### 1. Clone the repository
@@ -125,7 +127,7 @@ Create your local environment file:
 cp .env.example .env
 ```
 
-Review `.env.example` and configure the values required by your environment, including `GEMINI_API_KEY` and `APP_URL` where applicable.
+Review `.env.example` and configure the required values, including `GEMINI_API_KEY` and `APP_URL` where applicable.
 
 ### 4. Start the development server
 
@@ -141,11 +143,13 @@ Open the local URL printed in your terminal.
 bun run build
 ```
 
-To preview the frontend build:
+To preview the production build:
 
 ```bash
 bun run preview
 ```
+
+---
 
 ## 📁 Project Structure
 
@@ -160,11 +164,11 @@ STASH/
 │   ├── assets/           # Application assets
 │   ├── components/       # Reusable UI components
 │   ├── data/             # Seed data
-│   ├── hooks/             # Custom React hooks
-│   ├── types/             # TypeScript types
-│   ├── utils/             # Helpers and content parsing
-│   ├── App.tsx            # Main application
-│   └── index.css          # Global styles
+│   ├── hooks/            # Custom React hooks
+│   ├── types/            # TypeScript types
+│   ├── utils/            # Helpers and content parsing
+│   ├── App.tsx           # Main application
+│   └── index.css         # Global styles
 │
 ├── .env.example
 ├── index.html
@@ -174,6 +178,8 @@ STASH/
 └── vite.config.ts
 ```
 
+---
+
 ## 🔐 Data & Privacy
 
 STASH currently uses browser `localStorage` to persist saved items and topic folders.
@@ -182,7 +188,9 @@ STASH currently uses browser `localStorage` to persist saved items and topic fol
 - The metadata API retrieves publicly accessible page metadata to generate titles and previews.
 - Saved content is represented by its original URL; STASH does not host the linked content itself.
 
-**Important:** Browser-local storage is not cloud synchronization. Your collection is not automatically shared across different browsers or devices.
+**Note:** Browser-local storage is not cloud synchronization. Your collection is not automatically shared across different browsers or devices.
+
+---
 
 ## 🗺️ Roadmap
 
@@ -195,6 +203,8 @@ Some directions for future development:
 - [ ] More powerful search and sorting.
 - [ ] Additional sharing and capture integrations.
 
+---
+
 ## 🤝 Contributing
 
 Contributions, ideas and suggestions are welcome!
@@ -204,6 +214,8 @@ Contributions, ideas and suggestions are welcome!
 3. Make your changes.
 4. Test your implementation.
 5. Open a pull request with a clear description.
+
+---
 
 ## 👨‍💻 Creator
 
@@ -216,4 +228,8 @@ Built with curiosity and a simple idea: make it easier to hold on to the things 
 
 ---
 
-\<p align="center">   \<strong>STASH\</strong>   \<br />   \<em>Because good ideas deserve a place to stay.\</em>   \<br />\<br />   \<a href="[https://cipherloom.store/](https://cipherloom.store/)">Visit STASH\</a>   ·   \<a href="[https://github.com/Jash1cloud/STASH](https://github.com/Jash1cloud/STASH)">View Source\</a> \</p>
+### STASH
+
+*Because good ideas deserve a place to stay.*
+
+[Visit STASH →](https://cipherloom.store/) · [View Source →](https://github.com/Jash1cloud/STASH)
