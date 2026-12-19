@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import { extractRemoteMetadata, validatePublicHttpUrl } from './lib/metadataExtractor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,10 +30,22 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV === 'production') {
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    path.basename(__filename) === 'server.js';
+
+  if (isProd) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
@@ -43,6 +54,7 @@ async function startServer() {
       }
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
